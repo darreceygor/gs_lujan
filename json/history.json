@@ -631,5 +631,16 @@
     ],
     "description": "<p><strong>texto</strong></p>\n<p><strong><em>texto</em></strong></p>\n<p>texto</p>",
     "id": "act-1796238055109-nifsor"
+  },
+  {
+    "year": 2026,
+    "title": "ENDIOZO",
+    "event": "14 y 15 de Noviembre",
+    "url": "",
+    "images": [
+      "img/2026_112283_whatsapp_image_2026_11_16_at_08.42.45.jpeg"
+    ],
+    "description": "<strong><p>texto</p></strong>\n<em><strong><p>texto</p></strong></em>\n\n<p>texto</p>",
+    "id": "act-1796238113502-aajj6x"
   }
 ]
