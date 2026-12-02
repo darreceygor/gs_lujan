@@ -603,5 +603,18 @@
     "images": [],
     "description": "<p>texto</p>\n<p>texto</p>\n<p>texto</p>",
     "id": "act-1796237186180-lx4s4k"
+  },
+  {
+    "year": 2026,
+    "title": "XXXV ENRO",
+    "event": "26 y 27 de Septiembre",
+    "url": "",
+    "images": [
+      "img/2026_887005_whatsapp_image_2026_09_29_at_14.48.45.jpeg",
+      "img/2026_929119_whatsapp_image_2026_12_01_at_22.01.47.jpeg",
+      "img/2026_935184_whatsapp_image_2026_10_15_at_15.57.50.jpeg"
+    ],
+    "description": "<p>texto</p>\n<p>texto</p>\n<p>texto</p>",
+    "id": "act-1796237940634-4td51a"
   }
 ]
