@@ -616,5 +616,20 @@
     ],
     "description": "<p>texto</p>\n<p>texto</p>\n<p>texto</p>",
     "id": "act-1796237940634-4td51a"
+  },
+  {
+    "year": 2026,
+    "title": "CaDisPa",
+    "event": "10 y 11 de octubre",
+    "url": "",
+    "images": [
+      "img/2026_024003_whatsapp_image_2026_10_10_at_12.27.19.jpeg",
+      "img/2026_024006_whatsapp_image_2026_10_10_at_21.19.30.jpeg",
+      "img/2026_024030_whatsapp_image_2026_10_10_at_21.19.29.jpeg",
+      "img/2026_051622_whatsapp_image_2026_10_11_at_00.25.07.jpeg",
+      "img/2026_051626_whatsapp_image_2026_10_11_at_11.58.31.jpeg"
+    ],
+    "description": "<p><strong>texto</strong></p>\n<p><strong><em>texto</em></strong></p>\n<p>texto</p>",
+    "id": "act-1796238055109-nifsor"
   }
 ]
