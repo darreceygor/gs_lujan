@@ -23,6 +23,9 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Ubuntu:ital,wght@0,300;0,400;0,500;0,700;1,400&display=swap" rel="stylesheet">
 
+  <link href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Display&family=Urbanist:ital,wght@0,400;0,500;0,600;0,700;0,800;1,500&display=swap" rel="stylesheet">
+  <meta name="theme-color" content="#0b1d26">
+
   <link rel="stylesheet" href="/css/styles.css">
 </head>
 <body>
@@ -66,92 +69,52 @@
     </div>
   </aside>
 
-  <!-- Barra superior y navegación -->
-  <header class="site-header">
-    <div class="header-container">
-      <div class="brand-wrapper">
-        <a href="/" class="brand-link" id="brand-home-link" title="Inicio - Grupo Scout Nuestra Señora de Luján">
-          <img src="/ico/logo_lujan.png" alt="Insignia Grupo Scout Nuestra Señora de Luján" class="logo">
-          <div class="brand-text">
-            <span class="group-number">Grupo Scout #572</span>
-            <h1 class="group-name">Nuestra Señora de Luján</h1>
-            <span class="group-district">Distrito 2 • Zona 14 • Olavarría</span>
-          </div>
-        </a>
-      </div>
 
-      <nav class="navbar" aria-label="Navegación principal">
-        <ul class="nav-links">
-          <li><a href="/" id="nav-novedades" class="active">Novedades</a></li>
-          <li><a href="/libro-de-oro" id="nav-timeline">Libro de Oro</a></li>
-        </ul>
-        <div class="social-links" aria-label="Redes sociales del grupo">
-          <a href="https://www.facebook.com/gruposcout.nuestrasradelujan" target="_blank" rel="noopener noreferrer" title="Facebook del Grupo" aria-label="Facebook">
-            <img src="/ico/facebook.png" class="ico_rrss" alt="Facebook">
-          </a>
-          <a href="https://www.instagram.com/scout_lujan/" target="_blank" rel="noopener noreferrer" title="Instagram del Grupo" aria-label="Instagram">
-            <img src="/ico/instagram.png" class="ico_rrss" alt="Instagram">
-          </a>
-          <a href="mailto:gruposcout572@gmail.com" title="Enviar correo electrónico" aria-label="Correo electrónico">
-            <img src="/ico/correo.png" class="ico_rrss" alt="Correo">
-          </a>
-        </div>
-      </nav>
-    </div>
+  <header class="cabecera">
+    <a href="/" class="marca" title="Inicio"><img src="/ico/logo_lujan.png" alt="" width="44" height="44"><span>Nuestra Señora de Luján</span></a>
+    <nav aria-label="Navegación principal"><a href="/" aria-current="page">Novedades</a><a href="/libro-de-oro">Libro de Oro</a></nav>
+    <a href="/admin" class="acceso"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="10" r="3"/><path d="M6.5 18.5c1.5-3 9.5-3 11 0"/></svg><span>Dirigentes</span></a>
   </header>
 
-  <!-- Contenido principal: Primera página que aparece al ingresar es Novedades -->
-  <main class="container" id="novedades-main" style="padding-top: 1.5rem; padding-bottom: 3rem;">
-
-    <!-- Sección de Novedades y Avisos Comunitarios (Sin botón de volver) -->
-    <section id="novedades-section" class="novedades-card" aria-labelledby="novedades-heading">
-      <div class="novedades-header">
-        <span class="badge-tag">Comunidad • Avisos</span>
-        <h2 id="novedades-heading">Novedades y Circulares del Grupo</h2>
-        <p class="novedades-subtitle">Enterate de las últimas noticias, comunicados, convocatorias a campamentos y actividades de las ramas.</p>
+  <main id="novedades-main">
+    <section class="amanecer" id="inicio">
+      <div class="amanecer-titulo">
+        <p class="dato">Grupo Scout 572, Olavarría</p>
+        <h1>Siempre listos,<br>desde 1982</h1>
       </div>
-
-      <div id="novedades-container" class="novedades-grid">
-        <div class="loading-state" style="text-align: center; padding: 2rem; color: var(--text-muted);">
-          <p>Cargando novedades...</p>
-        </div>
-      </div>
+      <img class="amanecer-frente" src="/img/sitio/campamento.webp" alt="Carpas del grupo armadas al borde de una arboleda" width="1600" height="930" fetchpriority="high">
+      <a class="bajar" href="#notas">Ver las novedades <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M6 14l6 6 6-6"/></svg></a>
+      <p class="seguinos"><span>Seguinos</span><a href="https://www.instagram.com/scout_lujan/" target="_blank" rel="noopener noreferrer" aria-label="Instagram"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4.5"/><circle cx="12" cy="12" r="3.6"/><path d="M16.6 7.4h.01"/></svg></a><a href="https://www.facebook.com/gruposcout.nuestrasradelujan" target="_blank" rel="noopener noreferrer" aria-label="Facebook"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 8H16V4.5h-2.2C11.4 4.5 10 6 10 8.3V10H8v3.5h2V20h3.5v-6.5H16l.5-3.5h-3V8.6c0-.4.3-.6 1-.6z"/></svg></a></p>
     </section>
+    <nav class="indice" id="indice" aria-label="Ir a una nota" hidden></nav>
 
+    <div id="notas"><div id="novedades-container"><p class="aviso">Cargando novedades…</p></div></div>
+
+    <section id="recuerdos" class="recuerdos" aria-labelledby="recuerdos-titulo" hidden>
+      <p class="dato">Libro de Oro</p>
+      <h2 id="recuerdos-titulo">Tocá una foto<br>y volvé a ese año</h2>
+      <div class="pasar" id="pasar">
+        <button type="button" data-mover="-1" aria-label="Fotos anteriores"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4M10 6l-6 6 6 6"/></svg></button>
+        <button type="button" data-mover="1" aria-label="Fotos siguientes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M14 6l6 6-6 6"/></svg></button>
+      </div>
+      <div class="tira" id="tira"></div>
+    </section>
   </main>
 
-  <!-- Pie de página -->
-  <footer class="site-footer">
-    <div class="footer-container">
-      <div class="footer-identity">
-        <img src="/ico/logo_lujan.png" alt="Logo Grupo Scout Nuestra Señora de Luján" class="footer-logo">
-        <div>
-          <h4>Grupo Scout Nº 572 "Nuestra Señora de Luján"</h4>
-          <p>Distrito 2 • Zona 14 • Olavarría, Buenos Aires, Argentina</p>
-        </div>
-      </div>
-
-      <div class="footer-affiliation">
-        <img src="/img/logo_saac.jpg" alt="Scouts de Argentina Asociación Civil" class="saac-logo">
-        <p class="affiliation-text">Miembro de <strong><a href="https://scouts.org.ar/" target="_blank" rel="noopener noreferrer">Scouts de Argentina Asociación Civil</a></strong></p>
-      </div>
-
-      <div class="footer-bottom">
-        <p>© <span id="current-year">2026</span> Grupo Scout Nuestra Señora de Luján. <em>"Siempre Listos"</em>.</p>
-        <div class="footer-admin-link-wrapper">
-          <button type="button" id="replay-intro-btn" class="admin-discreet-link" style="background: none; border: none; cursor: pointer; font-family: inherit;" title="Volver a reproducir la presentación inicial">
-            ✨ Ver presentación inicial
-          </button>
-          <span style="color: #94a3b8; font-size: 0.75rem;">•</span>
-          <a href="/admin" class="admin-discreet-link" title="Acceso exclusivo para dirigentes del grupo">
-            🔒 Acceso Dirigentes
-          </a>
-        </div>
-      </div>
+  <footer class="pie">
+    <div class="pie-grupo">
+      <p class="pie-nombre">Nuestra Señora de Luján</p>
+      <p>Grupo Scout Nº 572. Distrito 2, Zona 14.<br>Olavarría, Buenos Aires, Argentina.</p>
+      <p class="pie-saac"><img src="/img/logo_saac.jpg" alt="" width="66" height="56"><span>Miembro de <a href="https://scouts.org.ar/" target="_blank" rel="noopener noreferrer">Scouts de Argentina Asociación Civil</a></span></p>
+      <p class="pie-final">© <span id="current-year">2026</span> Grupo Scout Nuestra Señora de Luján. Siempre Listos.</p>
     </div>
+    <div><h2>El sitio</h2><ul><li><a href="/libro-de-oro">Libro de Oro</a></li><li><button type="button" id="replay-intro-btn">Ver presentación inicial</button></li><li><a href="/admin">Acceso dirigentes</a></li></ul></div>
+    <div><h2>Encontranos</h2><ul><li><a href="https://www.instagram.com/scout_lujan/" target="_blank" rel="noopener noreferrer">Instagram</a></li><li><a href="https://www.facebook.com/gruposcout.nuestrasradelujan" target="_blank" rel="noopener noreferrer">Facebook</a></li><li><a href="mailto:gruposcout572@gmail.com">Correo</a></li></ul></div>
   </footer>
 
   <script src="/js/welcome.js"></script>
+  <script src="/js/plantillas.js"></script>
+  <script src="/js/sitio.js"></script>
   <script src="/js/novedades.js"></script>
 </body>
 </html>

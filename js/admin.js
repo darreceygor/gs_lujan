@@ -1,674 +1,315 @@
-document.addEventListener("DOMContentLoaded", () => {
-  // Configuración y estado
-  // Si se accede desde un puerto local estático (ej: Live Server en 5500), conectar al backend en 3000
-  const isLocalStaticPort = (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1") && 
-                            window.location.port !== "" && window.location.port !== "3000";
-  const API_BASE = isLocalStaticPort ? "http://localhost:3000" : "";
-  let authToken = localStorage.getItem("gs_lujan_token");
-  let currentUser = localStorage.getItem("gs_lujan_user");
+// Panel de dirigentes: ingreso, listas y edición de Novedades y Libro de Oro.
+// Direcciones: #novedades, #novedades/nueva, #novedades/<id>, #libro, #libro/nueva, #libro/<id>
+(() => {
+  const { esc, ruta, fecha, plano, nota, actividad, sinRelato } = Plantillas;
+  const $ = (s, r = document) => r.querySelector(s);
+  const vista = $("#vista");
+  const CATEGORIAS = ["Institucional", "Manada", "Tropa Scout", "Caminantes", "Comunidad Rover", "Campamento", "Comunidad y Familias"];
+  let token = localStorage.getItem("gs_lujan_token"), sesion = null;
+  const datos = { novedades: null, libro: null };
 
-  let historyData = [];
-  let novedadesData = [];
-  let currentHistoryImages = [];
-
-  // Helper para procesar respuestas JSON de forma segura evitando SyntaxError con páginas de error HTML (404/500)
-  async function parseJsonResponse(response) {
-    const contentType = response.headers.get("content-type") || "";
-    if (!response.ok) {
-      if (contentType.includes("application/json")) {
-        const errJson = await response.json();
-        throw new Error(errJson.error || errJson.message || `Error del servidor (${response.status})`);
-      } else {
-        const text = await response.text();
-        if (response.status === 404) {
-          throw new Error("El servicio backend no está disponible en este servidor (Error 404). Si ejecuta localmente, verifique que 'node server.js' esté activo.");
-        }
-        if (response.status === 405) {
-          throw new Error("El método HTTP no está permitido en este servidor estático (Error 405).");
-        }
-        const cleanSnippet = text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 100);
-        throw new Error(`Error del servidor (${response.status}): ${cleanSnippet || "Respuesta no válida"}`);
-      }
-    }
-
-    if (!contentType.includes("application/json")) {
-      const text = await response.text();
-      const cleanSnippet = text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
-      throw new Error(`Respuesta no válida del servidor (no es JSON): ${cleanSnippet}`);
-    }
-
-    return await response.json();
+  // ---------- Avisos ----------
+  function avisar(texto, error) {
+    const p = document.createElement("p");
+    p.textContent = texto;
+    if (error) p.className = "mal";
+    $("#mensajes").append(p);
+    setTimeout(() => p.remove(), error ? 9000 : 4000);
   }
+  const confirmar = texto => new Promise(listo => {
+    const d = $("#confirmar");
+    $("#confirmar-texto").textContent = texto;
+    d.returnValue = "no";
+    d.addEventListener("close", () => listo(d.returnValue === "si"), { once: true });
+    d.showModal();
+  });
 
-  // Elementos DOM principales
-  const loginSection = document.getElementById("login-section");
-  const dashboardSection = document.getElementById("dashboard-section");
-  const userSession = document.getElementById("user-session");
-  const loggedUserName = document.getElementById("logged-user-name");
-  const logoutBtn = document.getElementById("logout-btn");
-  const toastContainer = document.getElementById("toast-container");
-
-  // Formulario Login
-  const loginForm = document.getElementById("login-form");
-  const loginUsernameInput = document.getElementById("login-username");
-  const loginPasswordInput = document.getElementById("login-password");
-  const loginError = document.getElementById("login-error");
-  const loginSubmitBtn = document.getElementById("login-submit-btn");
-
-  // Pestañas
-  const tabButtons = document.querySelectorAll(".tab-btn");
-  const tabContents = document.querySelectorAll(".tab-content");
-
-  // Pestaña Historia (Libro de Oro)
-  const historyTableBody = document.getElementById("history-table-body");
-  const historySearchInput = document.getElementById("history-search");
-  const btnNewYear = document.getElementById("btn-new-year");
-
-  // Modal Historia
-  const modalHistory = document.getElementById("modal-history");
-  const modalHistoryTitle = document.getElementById("modal-history-title");
-  const formHistory = document.getElementById("form-history");
-  const closeModalHistory = document.getElementById("close-modal-history");
-  const cancelModalHistory = document.getElementById("cancel-modal-history");
-  const editYearInput = document.getElementById("edit-year");
-  const editTitleInput = document.getElementById("edit-title");
-  const editEventInput = document.getElementById("edit-event");
-  const editUrlInput = document.getElementById("edit-url");
-  const editDescriptionInput = document.getElementById("edit-description");
-  const historyDropzone = document.getElementById("history-dropzone");
-  const historyFileInput = document.getElementById("history-file-input");
-  const historyPhotosGrid = document.getElementById("history-photos-grid");
-  const uploadStatusHistory = document.getElementById("upload-status-history");
-  const editorToolBtns = document.querySelectorAll(".editor-tool-btn");
-
-  // Pestaña Novedades
-  const novedadesTableBody = document.getElementById("novedades-table-body");
-  const novedadesSearchInput = document.getElementById("novedades-search");
-  const btnNewNovedad = document.getElementById("btn-new-novedad");
-
-  // Modal Novedades
-  const modalNovedad = document.getElementById("modal-novedad");
-  const modalNovedadTitle = document.getElementById("modal-novedad-title");
-  const formNovedad = document.getElementById("form-novedad");
-  const closeModalNovedad = document.getElementById("close-modal-novedad");
-  const cancelModalNovedad = document.getElementById("cancel-modal-novedad");
-  const novedadIdInput = document.getElementById("novedad-id");
-  const novedadTitleInput = document.getElementById("novedad-title");
-  const novedadDateInput = document.getElementById("novedad-date");
-  const novedadCategoryInput = document.getElementById("novedad-category");
-  const novedadImageInput = document.getElementById("novedad-image");
-  const novedadSummaryInput = document.getElementById("novedad-summary");
-  const novedadContentInput = document.getElementById("novedad-content");
-  const novedadPublishedInput = document.getElementById("novedad-published");
-
-  // ==========================================
-  // NOTIFICACIONES TOAST
-  // ==========================================
-  function showToast(message, type = "success") {
-    const toast = document.createElement("div");
-    toast.className = `toast ${type}`;
-    toast.textContent = message;
-
-    toastContainer.appendChild(toast);
-    setTimeout(() => {
-      toast.style.opacity = "0";
-      toast.style.transform = "translateX(100%)";
-      setTimeout(() => toast.remove(), 300);
-    }, 3500);
-  }
-
-  // ==========================================
-  // AUTENTICACIÓN Y SESIÓN
-  // ==========================================
-
-  // Petición con token
-  async function authFetch(url, options = {}) {
-    options.headers = options.headers || {};
-    if (authToken) {
-      options.headers["Authorization"] = `Bearer ${authToken}`;
-    }
-    const response = await fetch(url, options);
-    if (response.status === 401) {
-      handleLogout("Sesión expirada. Inicie sesión nuevamente.");
-      throw new Error("No autorizado");
-    }
-    return response;
-  }
-
-  // Verificar sesión existente al cargar
-  async function verifySession() {
-    if (!authToken) {
-      showLogin();
-      return;
-    }
-
+  // ---------- Servidor ----------
+  async function pedir(url, opciones = {}) {
+    let res;
+    const cuerpo = opciones.body && !(opciones.body instanceof FormData) ? JSON.stringify(opciones.body) : opciones.body;
     try {
-      const res = await authFetch(`${API_BASE}/api/auth/verify`);
-      const data = await parseJsonResponse(res);
-      if (data.success) {
-        showDashboard(data.user);
-      } else {
-        handleLogout();
-      }
-    } catch (e) {
-      console.warn("No se pudo verificar la sesión con el backend:", e.message);
-      handleLogout();
-    }
+      res = await fetch("/api" + url, {
+        ...opciones, body: cuerpo, cache: "no-store",
+        headers: { ...(token && { Authorization: `Bearer ${token}` }), ...(typeof cuerpo === "string" && { "Content-Type": "application/json" }) }
+      });
+    } catch (e) { throw new Error("No hay conexión con el servidor. Tu texto sigue en pantalla."); }
+    const r = await res.json().catch(() => ({}));
+    if (res.status === 401 && sesion) { salir("La sesión venció. Ingresá de nuevo: lo que escribías quedó guardado en este equipo."); }
+    if (!res.ok) throw new Error(r.error || `El servidor respondió con un error (${res.status}).`);
+    return r;
   }
+  const subirFoto = async (archivo, prefijo) => {
+    try {
+      const f = new FormData();
+      f.append("year", prefijo);
+      f.append("photos", await Editor.achicar(archivo));
+      return (await pedir("/upload", { method: "POST", body: f })).files[0];
+    } catch (e) { avisar(e.message, true); return null; }
+  };
 
-  function showLogin() {
-    loginSection.classList.remove("hidden");
-    dashboardSection.classList.add("hidden");
-    userSession.classList.add("hidden");
-    loginUsernameInput.focus();
+  // ---------- Sesión ----------
+  function entrar(r) {
+    sesion = r;
+    if (r.token) { token = r.token; localStorage.setItem("gs_lujan_token", token); }
+    $("#ingreso").hidden = true; $("#panel").hidden = false;
+    const aviso = $("#aviso-modo");
+    aviso.textContent = r.sinPersistencia
+      ? "Falta conectar GitHub en el servidor: lo que guardes no va a quedar."
+      : r.clavePrueba ? "Modo de prueba. Los cambios quedan sólo en esta computadora. La contraseña se cambia en el archivo .env."
+      : r.guardaEn === "disco" ? "Estás en esta computadora: los cambios no salen al sitio publicado." : "";
+    aviso.hidden = !aviso.textContent;
+    navegar();
   }
-
-  function showDashboard(username) {
-    loginSection.classList.add("hidden");
-    dashboardSection.classList.remove("hidden");
-    userSession.classList.remove("hidden");
-    loggedUserName.textContent = username || currentUser || "dirigente";
-
-    loadHistoryData();
-    loadNovedadesData();
-  }
-
-  function handleLogout(msg) {
-    authToken = null;
-    currentUser = null;
+  function salir(texto) {
+    token = null; sesion = null;
     localStorage.removeItem("gs_lujan_token");
-    localStorage.removeItem("gs_lujan_user");
-    showLogin();
-    if (msg) showToast(msg, "error");
+    datos.novedades = datos.libro = null;
+    cerrarEdicion();
+    vista.innerHTML = "";
+    $("#panel").hidden = true; $("#ingreso").hidden = false;
+    $("#usuario").focus();
+    if (texto) avisar(texto);
   }
-
-  // Submit Login
-  loginForm.addEventListener("submit", async (e) => {
+  $("#salir").onclick = () => salir();
+  $("#form-ingreso").addEventListener("submit", async e => {
     e.preventDefault();
-    loginError.classList.add("hidden");
-    loginSubmitBtn.disabled = true;
-    loginSubmitBtn.textContent = "Verificando...";
-
-    const username = loginUsernameInput.value.trim();
-    const password = loginPasswordInput.value;
-
+    const f = e.target, b = $(".principal", f), error = $("#error-ingreso");
+    b.disabled = true; error.textContent = "";
     try {
-      const res = await fetch(`${API_BASE}/api/auth/login`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username, password })
+      const r = await pedir("/auth/login", { method: "POST", body: { username: f.username.value, password: f.password.value } });
+      f.reset();
+      entrar(r);
+    } catch (err) { error.textContent = err.message; f.password.select(); }
+    b.disabled = false;
+  });
+
+  // ---------- Secciones ----------
+  const secciones = {
+    novedades: {
+      api: "/novedades", titulo: "Novedades", nueva: "Escribir una nota", vacio: "Todavía no hay notas. Escribí la primera.",
+      orden: (a, b) => (b.date || "").localeCompare(a.date || ""),
+      filtros: { todas: "Todas", publicadas: "Publicadas", borradores: "Borradores" },
+      pasa: (n, f) => f === "todas" || (n.published !== false) === (f === "publicadas"),
+      foto: n => n.image, titular: n => n.title,
+      datos: n => `${n.published === false ? '<b class="borrador">Borrador</b>' : ""}<span>${fecha(n.date)}</span><span>${esc(n.category)}</span>`,
+      resumen: n => n.summary || plano(n.content),
+      acciones: n => `<button type="button" data-publicar>${n.published === false ? "Publicar" : "Pasar a borrador"}</button>${n.published === false ? "" : "<button type=\"button\" data-enlace>Copiar enlace</button>"}`
+    },
+    libro: {
+      api: "/history", titulo: "Libro de Oro", nueva: "Agregar una actividad", vacio: "Todavía no hay actividades.",
+      orden: (a, b) => b.year - a.year,
+      filtros: { todas: "Todas", sinrelato: "Sin relato", sinfotos: "Sin fotos" },
+      pasa: (a, f) => f === "todas" || (f === "sinrelato" ? sinRelato(a) : !(a.images || []).length),
+      foto: a => (a.images || [])[0], titular: a => a.title || `Memorias de ${a.year}`,
+      datos: a => `<b class="anio">${a.year}</b>${sinRelato(a) ? '<b class="borrador">Falta el relato</b>' : ""}<span>${(a.images || []).length === 1 ? "1 foto" : `${(a.images || []).length} fotos`}</span>`,
+      resumen: a => sinRelato(a) ? "" : plano(a.description),
+      acciones: () => ""
+    }
+  };
+  const normal = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const traer = async s => { if (!datos[s]) datos[s] = (await pedir(secciones[s].api)).sort(secciones[s].orden); return datos[s]; };
+
+  // ---------- Lista ----------
+  const estadoLista = { novedades: { filtro: "todas", q: "" }, libro: { filtro: "todas", q: "" } };
+  function lista(s) {
+    const S = secciones[s], E = estadoLista[s];
+    vista.className = "lista";
+    vista.innerHTML = `<div class="encabezado"><h1>${S.titulo}</h1><a class="principal" href="#${s}/nueva">${S.nueva}</a></div>
+      <div class="filtros"><div role="group" aria-label="Filtrar">${Object.entries(S.filtros).map(([k, t]) => `<button type="button" data-filtro="${k}">${t} <span></span></button>`).join("")}</div>
+      <input type="search" placeholder="Buscar" aria-label="Buscar en ${S.titulo}" value="${esc(E.q)}"></div><ul class="filas"></ul>`;
+    const pintar = () => {
+      const q = normal(E.q.trim());
+      vista.querySelectorAll("[data-filtro]").forEach(b => {
+        b.setAttribute("aria-pressed", b.dataset.filtro === E.filtro);
+        $("span", b).textContent = datos[s].filter(n => S.pasa(n, b.dataset.filtro)).length;
       });
-
-      const data = await parseJsonResponse(res);
-
-      if (!data.success) {
-        throw new Error(data.error || "Error de inicio de sesión");
-      }
-
-      authToken = data.token;
-      currentUser = data.user;
-      localStorage.setItem("gs_lujan_token", authToken);
-      localStorage.setItem("gs_lujan_user", currentUser);
-
-      loginPasswordInput.value = "";
-      showDashboard(currentUser);
-      showToast(`¡Bienvenido/a al panel, ${currentUser}!`);
-    } catch (err) {
-      loginError.textContent = err.message;
-      loginError.classList.remove("hidden");
-    } finally {
-      loginSubmitBtn.disabled = false;
-      loginSubmitBtn.textContent = "Ingresar al Panel";
-    }
-  });
-
-  logoutBtn.addEventListener("click", () => {
-    handleLogout("Sesión finalizada con éxito.");
-  });
-
-  // ==========================================
-  // PESTAÑAS DEL DASHBOARD
-  // ==========================================
-  tabButtons.forEach(btn => {
-    btn.addEventListener("click", () => {
-      tabButtons.forEach(b => {
-        b.classList.remove("active");
-        b.setAttribute("aria-selected", "false");
-      });
-      tabContents.forEach(c => c.classList.add("hidden"));
-
-      btn.classList.add("active");
-      btn.setAttribute("aria-selected", "true");
-      const target = document.getElementById(btn.dataset.tab);
-      if (target) target.classList.remove("hidden");
-    });
-  });
-
-  // ==========================================
-  // GESTIÓN DEL LIBRO DE ORO
-  // ==========================================
-
-  async function loadHistoryData() {
-    try {
-      const res = await fetch(`${API_BASE}/api/history`);
-      historyData = await parseJsonResponse(res);
-      historyData.sort((a, b) => b.year - a.year);
-      renderHistoryTable();
-    } catch (err) {
-      console.warn("Fallo carga desde /api/history, intentando fallback estático:", err.message);
-      try {
-        const staticRes = await fetch("/json/history.json");
-        if (staticRes.ok) {
-          historyData = await staticRes.json();
-          historyData.sort((a, b) => b.year - a.year);
-          renderHistoryTable();
-          showToast("Capítulos cargados en modo lectura (servidor backend no disponible)", "warning");
-          return;
-        }
-      } catch (staticErr) {
-        console.error("Error en fallback estático:", staticErr);
-      }
-      showToast("Error al cargar los capítulos del Libro de Oro: " + err.message, "error");
-    }
-  }
-
-  function renderHistoryTable() {
-    const query = (historySearchInput.value || "").toLowerCase().trim();
-    historyTableBody.innerHTML = "";
-
-    const filtered = historyData.filter(item => {
-      if (!query) return true;
-      const yearStr = item.year.toString();
-      const titleStr = (item.title || "").toLowerCase();
-      const eventStr = (item.event || "").toLowerCase();
-      const descStr = (item.description || "").toLowerCase();
-      return yearStr.includes(query) || titleStr.includes(query) || eventStr.includes(query) || descStr.includes(query);
-    });
-
-    if (filtered.length === 0) {
-      historyTableBody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding: 2rem; color: #64748b;">No se encontraron capítulos.</td></tr>`;
-      return;
-    }
-
-    filtered.forEach(item => {
-      const tr = document.createElement("tr");
-
-      const photoCount = item.images ? item.images.length : 0;
-
-      tr.innerHTML = `
-        <td><span class="year-tag">${item.year}</span></td>
-        <td><strong>${item.title || "—"}</strong></td>
-        <td>${item.event || "—"}</td>
-        <td>${photoCount > 0 ? `📷 ${photoCount}` : "0"}</td>
-        <td class="table-actions">
-          <button type="button" class="action-btn edit" data-year="${item.year}">Editar</button>
-          <button type="button" class="action-btn delete" data-year="${item.year}">Eliminar</button>
-        </td>
-      `;
-
-      tr.querySelector(".action-btn.edit").addEventListener("click", () => openHistoryModal(item));
-      tr.querySelector(".action-btn.delete").addEventListener("click", () => deleteHistoryYear(item.year));
-
-      historyTableBody.appendChild(tr);
-    });
-  }
-
-  historySearchInput.addEventListener("input", renderHistoryTable);
-
-  // Abrir modal de historia (crear o editar)
-  function openHistoryModal(item = null) {
-    formHistory.reset();
-    uploadStatusHistory.classList.add("hidden");
-
-    if (item) {
-      modalHistoryTitle.textContent = `Editar Capítulo: Año ${item.year}`;
-      editYearInput.value = item.year;
-      editTitleInput.value = item.title || "";
-      editEventInput.value = item.event || "";
-      editUrlInput.value = item.url || "";
-      editDescriptionInput.value = item.description || "";
-      currentHistoryImages = Array.isArray(item.images) ? [...item.images] : [];
-    } else {
-      modalHistoryTitle.textContent = "Agregar Nuevo Año al Libro de Oro";
-      // Sugerir próximo año a partir del mayor año existente
-      const maxYear = historyData.length > 0 ? Math.max(...historyData.map(h => Number(h.year) || 0)) : 1981;
-      editYearInput.value = maxYear + 1;
-      currentHistoryImages = [];
-    }
-
-    renderHistoryPhotosGrid();
-    modalHistory.classList.remove("hidden");
-  }
-
-  function closeHistoryModal() {
-    modalHistory.classList.add("hidden");
-  }
-
-  closeModalHistory.addEventListener("click", closeHistoryModal);
-  cancelModalHistory.addEventListener("click", closeHistoryModal);
-  btnNewYear.addEventListener("click", () => openHistoryModal());
-
-  // Renderizar miniaturas de fotos en el modal
-  function renderHistoryPhotosGrid() {
-    historyPhotosGrid.innerHTML = "";
-    if (currentHistoryImages.length === 0) {
-      historyPhotosGrid.innerHTML = `<span style="font-size:0.8rem; color:#94a3b8;">No hay imágenes cargadas para este año aún.</span>`;
-      return;
-    }
-
-    currentHistoryImages.forEach((imgUrl, idx) => {
-      const box = document.createElement("div");
-      box.className = "photo-thumb-box";
-
-      const img = document.createElement("img");
-      img.src = imgUrl;
-      img.alt = `Foto ${idx + 1}`;
-
-      const removeBtn = document.createElement("button");
-      removeBtn.type = "button";
-      removeBtn.className = "btn-remove-photo";
-      removeBtn.innerHTML = "&times;";
-      removeBtn.title = "Quitar foto";
-      removeBtn.addEventListener("click", () => {
-        currentHistoryImages.splice(idx, 1);
-        renderHistoryPhotosGrid();
-      });
-
-      box.appendChild(img);
-      box.appendChild(removeBtn);
-      historyPhotosGrid.appendChild(box);
-    });
-  }
-
-  // Herramientas rápidas del editor de texto
-  editorToolBtns.forEach(btn => {
-    btn.addEventListener("click", () => {
-      const tag = btn.dataset.tag;
-      const start = editDescriptionInput.selectionStart;
-      const end = editDescriptionInput.selectionEnd;
-      const selectedText = editDescriptionInput.value.substring(start, end);
-      const replacement = `<${tag}>${selectedText || "texto"}</${tag}>`;
-
-      editDescriptionInput.setRangeText(replacement, start, end, "select");
-      editDescriptionInput.focus();
-    });
-  });
-
-  // Subida de archivos de imágenes
-  historyDropzone.addEventListener("click", () => historyFileInput.click());
-
-  historyDropzone.addEventListener("dragover", (e) => {
-    e.preventDefault();
-    historyDropzone.classList.add("dragover");
-  });
-
-  historyDropzone.addEventListener("dragleave", () => {
-    historyDropzone.classList.remove("dragover");
-  });
-
-  historyDropzone.addEventListener("drop", (e) => {
-    e.preventDefault();
-    historyDropzone.classList.remove("dragover");
-    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      uploadHistoryFiles(e.dataTransfer.files);
-    }
-  });
-
-  historyFileInput.addEventListener("change", () => {
-    if (historyFileInput.files && historyFileInput.files.length > 0) {
-      uploadHistoryFiles(historyFileInput.files);
-    }
-  });
-
-  async function uploadHistoryFiles(files) {
-    uploadStatusHistory.classList.remove("hidden");
-    uploadStatusHistory.textContent = `Subiendo ${files.length} imagen(es)...`;
-
-    const formData = new FormData();
-    formData.append("year", editYearInput.value || "nuevo");
-    for (let i = 0; i < files.length; i++) {
-      formData.append("photos", files[i]);
-    }
-
-    try {
-      const res = await authFetch(`${API_BASE}/api/upload`, {
-        method: "POST",
-        body: formData
-      });
-
-      const data = await parseJsonResponse(res);
-
-      // Agregar las nuevas rutas a la lista
-      currentHistoryImages.push(...data.files);
-      renderHistoryPhotosGrid();
-
-      uploadStatusHistory.textContent = `✓ ${data.message}`;
-      showToast(data.message, "success");
-    } catch (err) {
-      uploadStatusHistory.textContent = `Error: ${err.message}`;
-      showToast(err.message, "error");
-    } finally {
-      historyFileInput.value = "";
-    }
-  }
-
-  // Guardar formulario de historia
-  formHistory.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const saveBtn = document.getElementById("save-history-btn");
-    saveBtn.disabled = true;
-    saveBtn.textContent = "Guardando...";
-
-    const payload = {
-      year: parseInt(editYearInput.value, 10),
-      title: editTitleInput.value,
-      event: editEventInput.value,
-      url: editUrlInput.value,
-      description: editDescriptionInput.value,
-      images: currentHistoryImages
+      const ver = datos[s].filter(n => S.pasa(n, E.filtro) && (!q || normal([S.titular(n), n.category, n.year, S.resumen(n)].join(" ")).includes(q)));
+      $(".filas").innerHTML = ver.map(n => `<li data-id="${esc(n.id)}">
+          <a class="mini" href="#${s}/${encodeURIComponent(n.id)}" tabindex="-1" aria-hidden="true">${S.foto(n) ? `<img src="${esc(ruta(S.foto(n)))}" alt="" loading="lazy">` : ""}</a>
+          <div><p class="datos">${S.datos(n)}</p><h2><a href="#${s}/${encodeURIComponent(n.id)}">${esc(S.titular(n))}</a></h2><p class="resumen">${esc(S.resumen(n).slice(0, 170))}</p></div>
+          <div class="acciones">${S.acciones(n)}<button type="button" data-eliminar>Eliminar</button></div></li>`).join("")
+        || `<li class="nada">${datos[s].length ? "Nada coincide con ese filtro." : S.vacio}</li>`;
     };
-
-    try {
-      const res = await authFetch(`${API_BASE}/api/history`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload)
-      });
-
-      const data = await parseJsonResponse(res);
-
-      showToast(data.message, "success");
-      closeHistoryModal();
-      loadHistoryData();
-    } catch (err) {
-      showToast(err.message, "error");
-    } finally {
-      saveBtn.disabled = false;
-      saveBtn.textContent = "Guardar Capítulo";
-    }
-  });
-
-  // Eliminar año
-  async function deleteHistoryYear(year) {
-    if (!confirm(`¿Está seguro de que desea eliminar el año ${year} del Libro de Oro? Esta acción no se puede deshacer.`)) {
-      return;
-    }
-
-    try {
-      const res = await authFetch(`${API_BASE}/api/history/${year}`, {
-        method: "DELETE"
-      });
-
-      const data = await parseJsonResponse(res);
-
-      showToast(data.message, "success");
-      loadHistoryData();
-    } catch (err) {
-      showToast(err.message, "error");
-    }
-  }
-
-  // ==========================================
-  // GESTIÓN DE NOVEDADES
-  // ==========================================
-
-  async function loadNovedadesData() {
-    try {
-      const res = await fetch(`${API_BASE}/api/novedades`);
-      novedadesData = await parseJsonResponse(res);
-      novedadesData.sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
-      renderNovedadesTable();
-    } catch (err) {
-      console.warn("Fallo carga desde /api/novedades, intentando fallback estático:", err.message);
-      try {
-        const staticRes = await fetch("/json/novedades.json");
-        if (staticRes.ok) {
-          novedadesData = await staticRes.json();
-          novedadesData.sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
-          renderNovedadesTable();
-          showToast("Novedades cargadas en modo lectura (servidor backend no disponible)", "warning");
-          return;
-        }
-      } catch (staticErr) {
-        console.error("Error en fallback estático de novedades:", staticErr);
+    $(".filtros").addEventListener("click", e => { const b = e.target.closest("[data-filtro]"); if (b) { E.filtro = b.dataset.filtro; pintar(); } });
+    $(".filtros input").addEventListener("input", e => { E.q = e.target.value; pintar(); });
+    $(".filas").addEventListener("click", async e => {
+      const b = e.target.closest("button"); if (!b) return;
+      const n = datos[s].find(x => String(x.id) === b.closest("li").dataset.id);
+      if ("enlace" in b.dataset) {
+        const url = `${location.origin}/#${n.id}`;
+        try { await navigator.clipboard.writeText(url); avisar("Enlace copiado. Ya lo podés pegar en WhatsApp."); }
+        catch (err) { avisar(`Copiá este enlace: ${url}`); }
+        return;
       }
-      showToast("Error al cargar las novedades: " + err.message, "error");
-    }
-  }
-
-  function renderNovedadesTable() {
-    const query = (novedadesSearchInput.value || "").toLowerCase().trim();
-    novedadesTableBody.innerHTML = "";
-
-    const filtered = novedadesData.filter(item => {
-      if (!query) return true;
-      const titleStr = (item.title || "").toLowerCase();
-      const catStr = (item.category || "").toLowerCase();
-      const sumStr = (item.summary || "").toLowerCase();
-      return titleStr.includes(query) || catStr.includes(query) || sumStr.includes(query);
+      b.disabled = true;
+      try {
+        if ("publicar" in b.dataset) {
+          const r = await pedir(S.api, { method: "POST", body: { ...n, published: n.published === false } });
+          Object.assign(n, r.item);
+          avisar(n.published ? "La nota está publicada." : "La nota pasó a borrador: ya no se ve en el sitio.");
+        }
+        if ("eliminar" in b.dataset && await confirmar(`¿Eliminar «${S.titular(n)}»?`)) await eliminar(s, n);
+      } catch (err) { avisar(err.message, true); }
+      b.disabled = false;
+      if ($(".filas")) pintar();
     });
-
-    if (filtered.length === 0) {
-      novedadesTableBody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding: 2rem; color: #64748b;">No se encontraron novedades registradas.</td></tr>`;
-      return;
-    }
-
-    filtered.forEach(item => {
-      const tr = document.createElement("tr");
-
-      tr.innerHTML = `
-        <td><small>${item.date || "—"}</small></td>
-        <td><strong>${item.title}</strong></td>
-        <td><span class="badge-category">${item.category || "General"}</span></td>
-        <td>
-          <span class="badge-status ${item.published ? 'badge-published' : 'badge-draft'}">
-            ${item.published ? 'Publicado' : 'Borrador'}
-          </span>
-        </td>
-        <td class="table-actions">
-          <button type="button" class="action-btn edit">Editar</button>
-          <button type="button" class="action-btn delete">Eliminar</button>
-        </td>
-      `;
-
-      tr.querySelector(".action-btn.edit").addEventListener("click", () => openNovedadModal(item));
-      tr.querySelector(".action-btn.delete").addEventListener("click", () => deleteNovedad(item.id));
-
-      novedadesTableBody.appendChild(tr);
-    });
+    pintar();
+  }
+  async function eliminar(s, n) {
+    const r = await pedir(`${secciones[s].api}/${encodeURIComponent(n.id)}`, { method: "DELETE" });
+    datos[s] = datos[s].filter(x => x !== n);
+    olvidar(s, n.id);
+    avisar(r.message);
   }
 
-  novedadesSearchInput.addEventListener("input", renderNovedadesTable);
+  // ---------- Copia de seguridad de lo que se está escribiendo ----------
+  const clave = (s, id) => `gs_lujan_borrador:${s}:${id}`;
+  const olvidar = (s, id) => localStorage.removeItem(clave(s, id));
+  const recordado = (s, id) => { try { return JSON.parse(localStorage.getItem(clave(s, id))); } catch (e) { return null; } };
 
-  function openNovedadModal(item = null) {
-    formNovedad.reset();
+  // ---------- Edición ----------
+  let edicion = null;
+  function cerrarEdicion() { edicion?.cerrar(); edicion = null; }
 
-    if (item) {
-      modalNovedadTitle.textContent = "Editar Novedad";
-      novedadIdInput.value = item.id || "";
-      novedadTitleInput.value = item.title || "";
-      novedadDateInput.value = item.date || "";
-      novedadCategoryInput.value = item.category || "Institucional";
-      novedadImageInput.value = item.image || "";
-      novedadSummaryInput.value = item.summary || "";
-      novedadContentInput.value = item.content || "";
-      novedadPublishedInput.checked = item.published !== false;
-    } else {
-      modalNovedadTitle.textContent = "Publicar Nueva Novedad";
-      novedadIdInput.value = "";
-      novedadDateInput.value = new Date().toISOString().split("T")[0];
-      novedadPublishedInput.checked = true;
-    }
+  function editar(s, id) {
+    const nueva = id === "nueva", esNota = s === "novedades";
+    const original = nueva
+      ? esNota ? { title: "", date: hoy(), category: "Institucional", published: false } : { year: new Date().getFullYear(), images: [] }
+      : datos[s].find(x => String(x.id) === id);
+    if (!original) { avisar("Esa publicación ya no existe.", true); location.hash = s; return; }
+    const guardado = recordado(s, id), n = { ...original, ...guardado };
+    const publicada = esNota && !nueva && original.published !== false;
+    const categorias = CATEGORIAS.includes(n.category) ? CATEGORIAS : [n.category, ...CATEGORIAS];
 
-    modalNovedad.classList.remove("hidden");
-  }
+    vista.className = "edicion";
+    vista.innerHTML = `<form id="ficha">
+      <div class="mandos"><a href="#${s}">Volver a ${secciones[s].titulo}</a><span class="estado" role="status"></span>
+        <button type="button" data-previa>Vista previa</button>
+        ${esNota ? `<button type="button" data-guardar="borrador">${publicada ? "Pasar a borrador" : "Guardar borrador"}</button><button class="principal" data-guardar="publicar">${publicada ? "Guardar cambios" : "Publicar"}</button>`
+                 : `<button class="principal" data-guardar="publicar">Guardar</button>`}</div>
+      ${guardado ? `<p class="recuperado">Recuperamos cambios que no habías guardado. <button type="button" data-descartar>Descartarlos</button></p>` : ""}
+      <div class="cuerpo">
+        <div class="escrito">
+          <textarea name="title" rows="1" placeholder="${esNota ? "Título de la nota" : "Título de la actividad"}" aria-label="Título" maxlength="140">${esc(n.title)}</textarea>
+          <div id="texto"></div>
+        </div>
+        <aside>
+          ${esNota ? `<label>Fecha<input type="date" name="date" required value="${esc(n.date)}"></label>
+            <label>Categoría<select name="category">${categorias.map(c => `<option${c === n.category ? " selected" : ""}>${esc(c)}</option>`).join("")}</select></label>
+            <label>Bajada<textarea name="summary" rows="3" maxlength="220" placeholder="Una o dos frases que resuman la nota">${esc(n.summary)}</textarea></label>`
+          : `<label>Año<input type="number" name="year" required min="1900" max="2100" value="${esc(n.year)}"></label>
+            <label>Cuándo fue<input name="event" value="${esc(n.event)}" placeholder="4 y 5 de mayo de 2026"></label>`}
+          <fieldset><legend>Fotos</legend><div id="fotos"></div></fieldset>
+          ${nueva ? "" : `<button type="button" class="borrar" data-eliminar>Eliminar ${esNota ? "esta nota" : "esta actividad"}</button>`}
+        </aside>
+      </div></form>`;
 
-  function closeNovedadModal() {
-    modalNovedad.classList.add("hidden");
-  }
-
-  closeModalNovedad.addEventListener("click", closeNovedadModal);
-  cancelModalNovedad.addEventListener("click", closeNovedadModal);
-  btnNewNovedad.addEventListener("click", () => openNovedadModal());
-
-  // Guardar novedad
-  formNovedad.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const saveBtn = document.getElementById("save-novedad-btn");
-    saveBtn.disabled = true;
-    saveBtn.textContent = "Guardando...";
-
-    const payload = {
-      id: novedadIdInput.value || undefined,
-      title: novedadTitleInput.value,
-      date: novedadDateInput.value,
-      category: novedadCategoryInput.value,
-      image: novedadImageInput.value,
-      summary: novedadSummaryInput.value,
-      content: novedadContentInput.value,
-      published: novedadPublishedInput.checked
+    const f = $("#ficha"), estado = $(".estado", f), titulo = f.elements.title;
+    const crecer = () => { titulo.style.height = "auto"; titulo.style.height = titulo.scrollHeight + "px"; };
+    let reloj, listo = false;
+    const cambio = () => {
+      if (!listo) return;
+      clearTimeout(reloj);
+      estado.textContent = "";
+      reloj = setTimeout(() => {
+        try { localStorage.setItem(clave(s, id), JSON.stringify(leer())); estado.textContent = "Copia guardada en este equipo"; }
+        catch (e) { estado.textContent = "Guardá: no queda lugar para la copia automática"; }
+      }, 700);
     };
-
-    try {
-      const res = await authFetch(`${API_BASE}/api/novedades`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload)
-      });
-
-      const data = await parseJsonResponse(res);
-
-      showToast(data.message, "success");
-      closeNovedadModal();
-      loadNovedadesData();
-    } catch (err) {
-      showToast(err.message, "error");
-    } finally {
-      saveBtn.disabled = false;
-      saveBtn.textContent = "Guardar Novedad";
+    const subir = a => subirFoto(a, esNota ? "novedad" : f.elements.year.value || "libro");
+    const editor = Editor.crear($("#texto"), {
+      html: esNota ? n.content : sinRelato({ description: n.description }) ? "" : n.description,
+      ayuda: esNota ? "Escribí la nota" : "Contá qué pasó, dónde y quiénes estuvieron", alCambiar: cambio, subirFoto: subir
+    });
+    const fotos = Editor.fotos($("#fotos"), {
+      lista: esNota ? [n.image, ...(n.gallery || [])].filter(Boolean) : n.images || [],
+      portada: esNota, max: esNota ? 21 : 100, alCambiar: cambio, subirFoto: subir
+    });
+    function leer() {
+      const e = f.elements, fs = fotos.lista(), title = titulo.value.replace(/\s+/g, " ").trim();
+      return esNota
+        ? { title, date: e.date.value, category: e.category.value, summary: e.summary.value.trim(), content: editor.html(), image: fs[0] || "", gallery: fs.slice(1) }
+        : { title, year: +e.year.value, event: e.event.value.trim(), description: editor.html(), images: fs };
     }
+    f.addEventListener("input", e => { if (e.target.name) cambio(); if (e.target === titulo) crecer(); });
+    titulo.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $(".hoja").focus(); } });
+    crecer(); document.fonts.ready.then(crecer);
+    listo = true;
+    if (nueva) titulo.focus();
+
+    async function guardar(publicar) {
+      const v = leer();
+      if (!v.title) { avisar(esNota ? "Falta el título de la nota." : "Falta el título de la actividad.", true); titulo.focus(); return; }
+      if (!f.reportValidity()) return;
+      clearTimeout(reloj);
+      const botones = f.querySelectorAll("[data-guardar]");
+      botones.forEach(b => b.disabled = true);
+      estado.textContent = "Guardando";
+      try {
+        const r = await pedir(secciones[s].api, { method: "POST", body: { ...original, ...v, ...(esNota && { published: publicar }) } });
+        olvidar(s, id);
+        if (nueva) datos[s].push(r.item); else Object.assign(original, r.item);
+        datos[s].sort(secciones[s].orden);
+        avisar(esNota && !publicar && publicada ? "La nota pasó a borrador: ya no se ve en el sitio." : r.message);
+        location.hash = s;
+      } catch (e) {
+        avisar(e.message, true);
+        estado.textContent = "Sin guardar";
+        botones.forEach(b => b.disabled = false);
+        listo && sesion && cambio();
+      }
+    }
+    f.addEventListener("submit", e => { e.preventDefault(); guardar(true); });
+    f.addEventListener("click", async e => {
+      const b = e.target.closest("button"); if (!b) return;
+      if (b.dataset.guardar === "borrador") guardar(false);
+      if ("previa" in b.dataset) previa(s, { ...original, ...leer() });
+      if ("descartar" in b.dataset) { clearTimeout(reloj); olvidar(s, id); cerrarEdicion(); editar(s, id); }
+      if ("eliminar" in b.dataset && await confirmar(`¿Eliminar «${secciones[s].titular(original)}»?`)) {
+        try { clearTimeout(reloj); await eliminar(s, original); location.hash = s; } catch (err) { avisar(err.message, true); }
+      }
+    });
+    edicion = { cerrar() { if (reloj) { clearTimeout(reloj); } editor.cerrar(); } };
+  }
+  const hoy = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+
+  // ---------- Vista previa con los mismos estilos y plantillas del sitio ----------
+  function previa(s, n) {
+    const d = $("#previa"), fuentes = document.querySelector('link[href*="fonts.googleapis.com/css2"]').href;
+    const cuerpo = s === "novedades"
+      ? nota({ ...n, title: n.title || "Sin título" }, true)
+      : `<article class="relato"><h2>${esc(n.title || `Memorias de ${n.year}`)}</h2>${actividad(n)}</article>`;
+    $("iframe", d).srcdoc = `<!DOCTYPE html><html lang="es"><head><base href="${location.origin}/"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="${esc(fuentes)}"><link rel="stylesheet" href="/css/styles.css"></head><body><main class="previa-sitio">${cuerpo}</main></body></html>`;
+    d.showModal();
+  }
+  $("#cerrar-previa").onclick = () => $("#previa").close();
+  $(".previa-barra").addEventListener("click", e => {
+    const b = e.target.closest("[data-ancho]"); if (!b) return;
+    $("#previa iframe").style.width = b.dataset.ancho;
+    document.querySelectorAll("[data-ancho]").forEach(x => x.setAttribute("aria-pressed", x === b));
   });
 
-  // Eliminar novedad
-  async function deleteNovedad(id) {
-    if (!confirm("¿Está seguro de que desea eliminar esta novedad?")) {
+  // ---------- Navegación ----------
+  async function navegar() {
+    if (!sesion) return;
+    const [s, id] = location.hash.slice(1).split("/").map(decodeURIComponent);
+    const seccion = secciones[s] ? s : "novedades";
+    cerrarEdicion();
+    document.querySelectorAll("[data-seccion]").forEach(a => a.toggleAttribute("aria-current", a.dataset.seccion === seccion));
+    if (!datos[seccion]) vista.innerHTML = `<p class="nada">Cargando…</p>`;
+    try { await traer(seccion); }
+    catch (e) {
+      if (!sesion) return;
+      vista.innerHTML = `<p class="nada">${esc(e.message)} <button type="button">Probar de nuevo</button></p>`;
+      $("button", vista).onclick = navegar;
       return;
     }
-
-    try {
-      const res = await authFetch(`${API_BASE}/api/novedades/${id}`, {
-        method: "DELETE"
-      });
-
-      const data = await parseJsonResponse(res);
-
-      showToast(data.message, "success");
-      loadNovedadesData();
-    } catch (err) {
-      showToast(err.message, "error");
-    }
+    id ? editar(seccion, id) : lista(seccion);
+    scrollTo(0, 0);
   }
+  addEventListener("hashchange", navegar);
 
-  // Inicializar verificación de sesión
-  verifySession();
-});
+  if (token) pedir("/auth/verify").then(entrar).catch(() => salir());
+  else salir();
+})();

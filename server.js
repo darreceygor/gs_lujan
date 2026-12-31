@@ -1,200 +1,89 @@
-require('dotenv').config();
+require('dotenv').config({ path: require('path').join(__dirname, '.env') });
+const crypto = require('crypto');
 const express = require('express');
 const path = require('path');
 const fs = require('fs');
 const cors = require('cors');
 const jwt = require('jsonwebtoken');
 const multer = require('multer');
+const crearAlmacen = require('./lib/almacen');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
-const ADMIN_USER = process.env.ADMIN_USER || 'admin';
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'ScoutLujan#572';
-const JWT_SECRET = process.env.JWT_SECRET || 'clave_secreta_default_scout_572';
+app.set('trust proxy', process.env.VERCEL ? 1 : false);
 
-// Detección de entorno Vercel / Serverless (donde el directorio raíz /var/task es de solo lectura)
+// Detección de entorno Vercel / Serverless (disco de solo lectura)
 const IS_SERVERLESS = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.LAMBDA_TASK_ROOT);
 
-const BUNDLED_JSON_DIR = path.join(__dirname, 'json');
-const BUNDLED_HISTORY_FILE = path.join(BUNDLED_JSON_DIR, 'history.json');
-const BUNDLED_NOVEDADES_FILE = path.join(BUNDLED_JSON_DIR, 'novedades.json');
+// ==========================================
+// ACCESO DE DIRIGENTES
+// Usuario y contraseña se definen en el archivo .env (o en las variables de Vercel).
+// Sin definir, en la computadora se entra con admin / admin; en internet esa clave no se acepta.
+// ==========================================
+const ADMIN_USER = process.env.ADMIN_USER || 'admin';
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin';
+const CLAVE_DE_PRUEBA = ADMIN_PASSWORD === 'admin';
+const PANEL_BLOQUEADO = IS_SERVERLESS && CLAVE_DE_PRUEBA;
 
-// Rutas de archivos: en Vercel/serverless se escribe en /tmp para evitar error EROFS
-const HISTORY_FILE = IS_SERVERLESS ? path.join('/tmp', 'history.json') : BUNDLED_HISTORY_FILE;
-const NOVEDADES_FILE = IS_SERVERLESS ? path.join('/tmp', 'novedades.json') : BUNDLED_NOVEDADES_FILE;
-const UPLOAD_DIR = IS_SERVERLESS ? path.join('/tmp', 'img') : path.join(__dirname, 'img');
+// La firma depende también de la contraseña: conocer JWT_SECRET no alcanza para fabricar
+// una sesión, y al cambiar la contraseña se cierran las que estaban abiertas.
+const FIRMA = crypto.createHash('sha256')
+  .update(JSON.stringify([process.env.JWT_SECRET || '', ADMIN_USER, ADMIN_PASSWORD]))
+  .digest('hex');
 
-// Asegurar directorios de subida de forma segura
-try {
-  if (!fs.existsSync(UPLOAD_DIR)) {
-    fs.mkdirSync(UPLOAD_DIR, { recursive: true });
-  }
-} catch (e) {
-  console.warn('Advertencia al verificar UPLOAD_DIR:', e.message);
+// En Vercel se guarda en GitHub. En la computadora se guarda en los archivos del proyecto,
+// salvo que se pida lo contrario con PUBLICAR_DESDE_LOCAL=si (nunca con la clave de prueba).
+const HAY_GITHUB = Boolean(process.env.GITHUB_TOKEN && process.env.GITHUB_REPO);
+const PUBLICA_EN_GITHUB = HAY_GITHUB && !CLAVE_DE_PRUEBA && (IS_SERVERLESS || process.env.PUBLICAR_DESDE_LOCAL === 'si');
+const almacen = crearAlmacen({
+  // Rutas escritas completas para que Vercel incluya estos archivos en el despliegue
+  archivos: {
+    novedades: path.join(__dirname, 'json', 'novedades.json'),
+    history: path.join(__dirname, 'json', 'history.json')
+  },
+  fotos: path.join(__dirname, 'img'),
+  modo: PUBLICA_EN_GITHUB ? 'github' : 'disco',
+  token: process.env.GITHUB_TOKEN,
+  repo: process.env.GITHUB_REPO,
+  rama: process.env.GITHUB_BRANCH || 'main',
+  api: process.env.GITHUB_API_URL || undefined
+});
+
+// Las fotos llegan ya achicadas desde el panel. Vercel no acepta envíos de más de 4,5 MB.
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024, files: 20 } });
+
+// El tipo se decide por el contenido y no por el nombre del archivo
+function extensionReal(b) {
+  if (b[0] === 0xff && b[1] === 0xd8) return 'jpg';
+  if (b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'png';
+  if (b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP') return 'webp';
+  if (/^GIF8[79]a/.test(b.toString('latin1', 0, 6))) return 'gif';
+  return null;
 }
 
-// Configuración de Multer para subida de fotos
-const storage = multer.diskStorage({
-  destination: function (req, file, cb) {
-    try {
-      if (!fs.existsSync(UPLOAD_DIR)) {
-        fs.mkdirSync(UPLOAD_DIR, { recursive: true });
-      }
-    } catch (e) {}
-    cb(null, UPLOAD_DIR);
-  },
-  filename: function (req, file, cb) {
-    const yearPrefix = req.body.year ? req.body.year + '_' : '';
-    const cleanOriginal = file.originalname
-      .toLowerCase()
-      .replace(/[^a-z0-9.]/g, '_')
-      .replace(/_+/g, '_');
-    const timestamp = Date.now().toString().slice(-6);
-    cb(null, `${yearPrefix}${timestamp}_${cleanOriginal}`);
-  }
-});
-
-const upload = multer({
-  storage: storage,
-  limits: { fileSize: 20 * 1024 * 1024 }, // 20 MB max
-  fileFilter: (req, file, cb) => {
-    const allowed = /jpeg|jpg|png|webp|gif|svg/;
-    const extname = allowed.test(path.extname(file.originalname).toLowerCase());
-    const mimetype = allowed.test(file.mimetype);
-    if (extname && mimetype) {
-      return cb(null, true);
-    }
-    cb(new Error('Solo se permiten imágenes (JPEG, PNG, WebP, GIF, SVG)'));
-  }
-});
+// Express 4 no atrapa errores de funciones async: esta envoltura los manda al manejador final
+const ruta = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
 // Middlewares
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
 
-// Middleware de Autenticación
+// Devuelve la sesión válida del pedido, o null
+function sesionDe(req) {
+  const [tipo, token] = (req.headers.authorization || '').split(' ');
+  if (tipo !== 'Bearer' || !token || PANEL_BLOQUEADO) return null;
+  try {
+    return jwt.verify(token, FIRMA, { algorithms: ['HS256'] });
+  } catch (e) {
+    return null;
+  }
+}
+
 function requireAuth(req, res, next) {
-  const authHeader = req.headers['authorization'];
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return res.status(401).json({ error: 'Acceso no autorizado. Inicie sesión.' });
-  }
-
-  const token = authHeader.split(' ')[1];
-  try {
-    const decoded = jwt.verify(token, JWT_SECRET);
-    req.user = decoded;
-    next();
-  } catch (err) {
-    return res.status(401).json({ error: 'Sesión expirada o token inválido.' });
-  }
-}
-
-// Sincronización opcional y automática con GitHub para persistencia permanente en Vercel
-async function syncFileToGitHub(fileName, data) {
-  const token = process.env.GITHUB_TOKEN;
-  const repo = process.env.GITHUB_REPO; // Formato: "usuario/repositorio"
-  const branch = process.env.GITHUB_BRANCH || 'main';
-
-  if (!token || !repo) {
-    return;
-  }
-
-  const repoFilePath = `json/${fileName}`;
-  const apiUrl = `https://api.github.com/repos/${repo}/contents/${repoFilePath}`;
-  const contentBase64 = Buffer.from(JSON.stringify(data, null, 2), 'utf8').toString('base64');
-
-  try {
-    let currentSha = null;
-    const getRes = await fetch(`${apiUrl}?ref=${branch}`, {
-      headers: {
-        'Authorization': `Bearer ${token}`,
-        'Accept': 'application/vnd.github.v3+json',
-        'User-Agent': 'gs-lujan-server'
-      }
-    });
-
-    if (getRes.ok) {
-      const getJson = await getRes.json();
-      currentSha = getJson.sha;
-    }
-
-    const putBody = {
-      message: `Actualización automática de ${fileName} [skip ci]`,
-      content: contentBase64,
-      branch: branch
-    };
-    if (currentSha) {
-      putBody.sha = currentSha;
-    }
-
-    const putRes = await fetch(apiUrl, {
-      method: 'PUT',
-      headers: {
-        'Authorization': `Bearer ${token}`,
-        'Accept': 'application/vnd.github.v3+json',
-        'Content-Type': 'application/json',
-        'User-Agent': 'gs-lujan-server'
-      },
-      body: JSON.stringify(putBody)
-    });
-
-    if (putRes.ok) {
-      console.log(`[GitHub Sync] Archivo ${repoFilePath} persistido en GitHub exitosamente.`);
-    } else {
-      const errText = await putRes.text();
-      console.error(`[GitHub Sync] Error al persistir en GitHub (${putRes.status}):`, errText);
-    }
-  } catch (err) {
-    console.error('[GitHub Sync] Error de red:', err.message);
-  }
-}
-
-// Helpers de lectura y escritura JSON compatibles con Serverless y local
-function readJsonFile(filePath, defaultVal = []) {
-  try {
-    // En serverless, si el archivo aún no fue escrito en /tmp, leer el empaquetado inicial
-    if (IS_SERVERLESS && !fs.existsSync(filePath)) {
-      const baseName = path.basename(filePath);
-      const bundledPath = path.join(BUNDLED_JSON_DIR, baseName);
-      if (fs.existsSync(bundledPath)) {
-        return JSON.parse(fs.readFileSync(bundledPath, 'utf8'));
-      }
-      return defaultVal;
-    }
-
-    if (!fs.existsSync(filePath)) return defaultVal;
-    const content = fs.readFileSync(filePath, 'utf8');
-    return JSON.parse(content);
-  } catch (e) {
-    console.error('Error leyendo JSON:', filePath, e.message);
-    return defaultVal;
-  }
-}
-
-function writeJsonFile(filePath, data) {
-  try {
-    const dir = path.dirname(filePath);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-    fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf8');
-  } catch (e) {
-    console.error(`Error escribiendo JSON en ${filePath}:`, e.message);
-    // Si falla por EROFS (sistema de archivos de solo lectura), guardar en /tmp
-    if (e.code === 'EROFS' && !filePath.startsWith('/tmp')) {
-      const fallbackPath = path.join('/tmp', path.basename(filePath));
-      console.warn(`[EROFS] Redirigiendo guardado a ${fallbackPath}`);
-      fs.writeFileSync(fallbackPath, JSON.stringify(data, null, 2), 'utf8');
-    } else {
-      throw e;
-    }
-  }
-
-  // Sincronización en segundo plano con GitHub si están configuradas las variables de entorno
-  syncFileToGitHub(path.basename(filePath), data).catch(err => {
-    console.error('[GitHub Sync Error]', err.message);
-  });
+  req.user = sesionDe(req);
+  if (!req.user) return res.status(401).json({ error: 'La sesión venció. Ingresá de nuevo.' });
+  next();
 }
 
 // ==========================================
@@ -202,34 +91,47 @@ function writeJsonFile(filePath, data) {
 // ==========================================
 const apiRouter = express.Router();
 
-// Login con credenciales del .env
+// Freno a quien prueba contraseñas: 8 intentos fallidos cada 10 minutos por dirección
+const intentos = new Map();
+const VENTANA_MS = 10 * 60 * 1000;
+const fallosDe = ip => (intentos.get(ip) || []).filter(h => Date.now() - h < VENTANA_MS);
+
+const igual = (a, b) => {
+  const [x, y] = [a, b].map(v => crypto.createHash('sha256').update(String(v)).digest());
+  return crypto.timingSafeEqual(x, y);
+};
+
+const datosDeSesion = usuario => ({
+  success: true,
+  user: usuario,
+  clavePrueba: CLAVE_DE_PRUEBA,
+  guardaEn: almacen.modo,
+  sinPersistencia: IS_SERVERLESS && !HAY_GITHUB
+});
+
 apiRouter.post('/auth/login', (req, res) => {
-  const { username, password } = req.body;
-  
-  if (!username || !password) {
-    return res.status(400).json({ error: 'Debe ingresar usuario y contraseña.' });
+  if (PANEL_BLOQUEADO) {
+    return res.status(503).json({ error: 'Falta definir ADMIN_PASSWORD en las variables del servidor. En internet no se acepta la clave de prueba.' });
   }
-
-  if (username.trim() === ADMIN_USER && password === ADMIN_PASSWORD) {
-    const token = jwt.sign(
-      { username: ADMIN_USER, role: 'admin' },
-      JWT_SECRET,
-      { expiresIn: '12h' }
-    );
-    return res.json({
-      success: true,
-      message: 'Inicio de sesión correcto.',
-      token,
-      user: ADMIN_USER
-    });
+  const fallos = fallosDe(req.ip);
+  if (fallos.length >= 8) {
+    return res.status(429).json({ error: 'Demasiados intentos. Esperá diez minutos y probá de nuevo.' });
   }
-
-  return res.status(401).json({ error: 'Usuario o contraseña incorrectos.' });
+  const { username, password } = req.body || {};
+  const usuarioOk = igual(String(username || '').trim(), ADMIN_USER);
+  const claveOk = igual(password || '', ADMIN_PASSWORD);
+  if (!usuarioOk || !claveOk) {
+    intentos.set(req.ip, [...fallos, Date.now()]);
+    return res.status(401).json({ error: 'El usuario o la contraseña no coinciden.' });
+  }
+  intentos.delete(req.ip);
+  const token = jwt.sign({ username: ADMIN_USER, role: 'admin' }, FIRMA, { expiresIn: '12h' });
+  res.json({ ...datosDeSesion(ADMIN_USER), token });
 });
 
 // Verificar sesión
 apiRouter.get('/auth/verify', requireAuth, (req, res) => {
-  res.json({ success: true, user: req.user.username });
+  res.json(datosDeSesion(req.user.username));
 });
 
 // Obtener imágenes para el carrusel de bienvenida desde img/carrousel
@@ -248,150 +150,135 @@ apiRouter.get('/carrousel-images', (req, res) => {
   res.json([]);
 });
 
-// Obtener historia
-apiRouter.get('/history', (req, res) => {
-  const history = readJsonFile(HISTORY_FILE);
-  history.sort((a, b) => a.year - b.year);
-  res.json(history);
-});
+// Helper: id estable para cada actividad (compatibilidad con registros antiguos sin id)
+function getActivityId(item) {
+  return item && item.id ? String(item.id) : String(item && item.year);
+}
 
-// Guardar / Actualizar capítulo de año
-apiRouter.post('/history', requireAuth, (req, res) => {
-  const { year, title, event, description, images, url } = req.body;
+// Obtener historia (una lista de actividades; puede haber varias por año)
+apiRouter.get('/history', ruta(async (req, res) => {
+  const history = (await almacen.leer('history')).map(item => ({ ...item, id: getActivityId(item) }));
+  // El sort de JS es estable: conserva el orden de inserción dentro del mismo año
+  res.json(history.sort((a, b) => a.year - b.year));
+}));
+
+// Guardar nueva actividad o actualizar una existente (por id)
+apiRouter.post('/history', requireAuth, ruta(async (req, res) => {
+  const { id, year, title, event, description, images, url } = req.body;
   const numYear = parseInt(year, 10);
-
   if (isNaN(numYear) || numYear < 1900 || numYear > 2100) {
-    return res.status(400).json({ error: 'Debe especificar un año válido.' });
+    return res.status(400).json({ error: 'Indicá un año válido.' });
   }
 
-  const history = readJsonFile(HISTORY_FILE);
-  const existingIndex = history.findIndex(h => h.year === numYear);
+  const item = await almacen.modificar('history', history => {
+    const i = id ? history.findIndex(h => getActivityId(h) === String(id)) : -1;
+    const guardado = {
+      ...(i >= 0 ? history[i] : {}),
+      id: id ? String(id) : `act-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+      year: numYear,
+      title: (title || '').trim(),
+      event: (event || '').trim(),
+      url: (url || '').trim(),
+      images: Array.isArray(images) ? images : [],
+      description: (description || '').trim()
+    };
+    if (i >= 0) history[i] = guardado; else history.push(guardado);
+    history.sort((a, b) => a.year - b.year);
+    return { datos: history, resultado: guardado };
+  }, `Libro de Oro: ${numYear}`);
 
-  const eventData = {
-    year: numYear,
-    title: (title || '').trim(),
-    event: (event || '').trim(),
-    url: (url || '').trim(),
-    images: Array.isArray(images) ? images : [],
-    description: (description || '').trim()
-  };
+  res.json({ success: true, message: `Guardado en el Libro de Oro, año ${numYear}.`, item });
+}));
 
-  if (existingIndex !== -1) {
-    history[existingIndex] = eventData;
-  } else {
-    history.push(eventData);
-  }
-
-  history.sort((a, b) => a.year - b.year);
-  writeJsonFile(HISTORY_FILE, history);
-
-  res.json({
-    success: true,
-    message: `Capítulo del año ${numYear} guardado correctamente.`,
-    item: eventData
-  });
-});
-
-// Eliminar capítulo de año
-apiRouter.delete('/history/:year', requireAuth, (req, res) => {
-  const numYear = parseInt(req.params.year, 10);
-  if (isNaN(numYear)) {
-    return res.status(400).json({ error: 'Año inválido.' });
-  }
-
-  let history = readJsonFile(HISTORY_FILE);
-  const initialLen = history.length;
-  history = history.filter(h => h.year !== numYear);
-
-  if (history.length === initialLen) {
-    return res.status(404).json({ error: `No se encontró el año ${numYear}.` });
-  }
-
-  writeJsonFile(HISTORY_FILE, history);
-  res.json({ success: true, message: `Año ${numYear} eliminado con éxito.` });
-});
+// Eliminar una actividad. Si era la última de su año, el año deja de aparecer.
+apiRouter.delete('/history/:id', requireAuth, ruta(async (req, res) => {
+  const habia = await almacen.modificar('history', history => {
+    const quedan = history.filter(h => getActivityId(h) !== req.params.id);
+    return { datos: quedan, resultado: quedan.length < history.length };
+  }, 'Libro de Oro: actividad eliminada');
+  if (!habia) return res.status(404).json({ error: 'Esa actividad ya no existe.' });
+  res.json({ success: true, message: 'Actividad eliminada.' });
+}));
 
 // ==========================================
-// RUTAS DE NOVEDADES
+// NOVEDADES
 // ==========================================
 
-// Obtener novedades
-apiRouter.get('/novedades', (req, res) => {
-  const novedades = readJsonFile(NOVEDADES_FILE);
-  novedades.sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
-  res.json(novedades);
+// El público recibe sólo lo publicado; los borradores se ven con la sesión iniciada
+const listarNovedades = ruta(async (req, res) => {
+  const todas = await almacen.leer('novedades');
+  const visibles = sesionDe(req) ? todas : todas.filter(n => n.published !== false);
+  res.json(visibles.sort((a, b) => (b.date || '').localeCompare(a.date || '')));
 });
+apiRouter.get('/novedades', listarNovedades);
 
-// Guardar o actualizar novedad
-apiRouter.post('/novedades', requireAuth, (req, res) => {
-  const { id, title, date, category, summary, content, image, published } = req.body;
+apiRouter.post('/novedades', requireAuth, ruta(async (req, res) => {
+  const { id, title, date, category, summary, content, image, gallery, published } = req.body;
+  if (!title || !title.trim()) return res.status(400).json({ error: 'La nota necesita un título.' });
+  if (id && !/^[\w-]+$/.test(id)) return res.status(400).json({ error: 'El identificador de la nota no es válido.' });
+  if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ error: 'La fecha no es válida.' });
 
-  if (!title || !title.trim()) {
-    return res.status(400).json({ error: 'El título de la novedad es obligatorio.' });
-  }
+  const item = await almacen.modificar('novedades', novedades => {
+    const i = id ? novedades.findIndex(n => n.id === id) : -1;
+    const guardada = {
+      ...(i >= 0 ? novedades[i] : {}),
+      id: id || `nov-${Date.now()}`,
+      title: title.trim(),
+      date: date || new Date().toISOString().slice(0, 10),
+      category: category || 'Institucional',
+      summary: (summary || '').trim(),
+      content: (content || '').trim(),
+      image: (image || '').trim(),
+      gallery: Array.isArray(gallery) ? gallery.filter(g => typeof g === 'string' && g.trim()).slice(0, 20) : [],
+      published: published !== false,
+      updatedAt: new Date().toISOString()
+    };
+    if (i >= 0) novedades[i] = guardada; else novedades.unshift(guardada);
+    return { datos: novedades, resultado: guardada };
+  }, `Novedad: ${title.trim().slice(0, 60)}`);
 
-  const novedades = readJsonFile(NOVEDADES_FILE);
-  const now = new Date();
-  const currentDate = date || now.toISOString().split('T')[0];
+  res.json({ success: true, message: item.published ? 'La nota está publicada.' : 'Borrador guardado.', item });
+}));
 
-  const itemData = {
-    id: id || ('nov-' + Date.now()),
-    title: title.trim(),
-    date: currentDate,
-    category: category || 'Institucional',
-    summary: (summary || '').trim(),
-    content: (content || '').trim(),
-    image: (image || '').trim(),
-    published: published !== undefined ? Boolean(published) : true,
-    updatedAt: now.toISOString()
-  };
-
-  const existingIdx = novedades.findIndex(n => n.id === itemData.id);
-  if (existingIdx !== -1) {
-    novedades[existingIdx] = itemData;
-  } else {
-    novedades.unshift(itemData);
-  }
-
-  writeJsonFile(NOVEDADES_FILE, novedades);
-  res.json({
-    success: true,
-    message: 'Novedad guardada correctamente.',
-    item: itemData
-  });
-});
-
-// Eliminar novedad
-apiRouter.delete('/novedades/:id', requireAuth, (req, res) => {
-  const { id } = req.params;
-  let novedades = readJsonFile(NOVEDADES_FILE);
-  const initialLen = novedades.length;
-  novedades = novedades.filter(n => n.id !== id);
-
-  if (novedades.length === initialLen) {
-    return res.status(404).json({ error: 'Novedad no encontrada.' });
-  }
-
-  writeJsonFile(NOVEDADES_FILE, novedades);
-  res.json({ success: true, message: 'Novedad eliminada con éxito.' });
-});
+apiRouter.delete('/novedades/:id', requireAuth, ruta(async (req, res) => {
+  const habia = await almacen.modificar('novedades', novedades => {
+    const quedan = novedades.filter(n => n.id !== req.params.id);
+    return { datos: quedan, resultado: quedan.length < novedades.length };
+  }, 'Novedad eliminada');
+  if (!habia) return res.status(404).json({ error: 'Esa nota ya no existe.' });
+  res.json({ success: true, message: 'Nota eliminada.' });
+}));
 
 // ==========================================
-// SUBIDA DE IMÁGENES
+// FOTOS
 // ==========================================
+apiRouter.post('/upload', requireAuth, upload.array('photos', 20), ruta(async (req, res) => {
+  const fotos = (req.files || []).map(f => ({ ...f, ext: extensionReal(f.buffer) }));
+  if (!fotos.length) return res.status(400).json({ error: 'No llegó ninguna foto.' });
+  if (fotos.some(f => !f.ext)) return res.status(400).json({ error: 'Sólo se aceptan fotos JPG, PNG, WebP o GIF.' });
 
-apiRouter.post('/upload', requireAuth, upload.array('photos', 20), (req, res) => {
-  if (!req.files || req.files.length === 0) {
-    return res.status(400).json({ error: 'No se enviaron archivos para subir.' });
+  const prefijo = String(req.body.year || 'foto').replace(/[^a-z0-9]/gi, '') || 'foto';
+  const files = [];
+  for (const f of fotos) {
+    const base = path.parse(Buffer.from(f.originalname, 'latin1').toString('utf8')).name.normalize('NFD').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 40);
+    files.push(await almacen.guardarFoto(`${prefijo}_${Date.now().toString(36)}${crypto.randomBytes(2).toString('hex')}_${base || 'foto'}.${f.ext}`, f.buffer));
   }
+  res.json({ success: true, message: files.length === 1 ? 'Foto subida.' : `${files.length} fotos subidas.`, files });
+}));
 
-  const uploadedPaths = req.files.map(f => 'img/' + f.filename);
-  res.json({
-    success: true,
-    message: `${uploadedPaths.length} imagen(es) subida(s) con éxito.`,
-    files: uploadedPaths
-  });
-});
+// Fotos recién subidas que todavía no forman parte del despliegue (ver vercel.json)
+apiRouter.get('/foto/:nombre', ruta(async (req, res) => {
+  const { nombre } = req.params;
+  if (!/^[\w.-]+\.(jpe?g|png|webp|gif)$/i.test(nombre)) return res.status(404).end();
+  try {
+    const foto = await almacen.leerFoto(nombre);
+    if (!foto) return res.status(404).end();
+    res.type(path.extname(nombre)).set('Cache-Control', 'public, max-age=3600, s-maxage=31536000').send(foto);
+  } catch (e) {
+    if (e.estado === 404) return res.status(404).end();
+    throw e;
+  }
+}));
 
 // En entorno serverless, asegurar prefijo /api si la función se invoca directamente
 app.use((req, res, next) => {
@@ -459,20 +346,21 @@ app.get('/libro-de-oro', (req, res) => {
   res.sendFile(path.join(__dirname, 'libro-de-oro.html'));
 });
 
+// El JSON directo tampoco muestra borradores
+app.get('/json/novedades.json', listarNovedades);
+
 // Servir estáticos (con soporte para extensiones .html)
-if (IS_SERVERLESS) {
-  app.use('/img', express.static(UPLOAD_DIR));
-}
 app.use(express.static(__dirname, { extensions: ['html'] }));
 
-// Manejo de errores de multer
+// Errores: el detalle queda en el registro y la persona recibe qué pasó y qué hacer
 app.use((err, req, res, next) => {
   if (err instanceof multer.MulterError) {
-    return res.status(400).json({ error: 'Error al subir archivo: ' + err.message });
-  } else if (err) {
-    return res.status(400).json({ error: err.message });
+    return res.status(400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'Esa foto pesa demasiado.' : 'No se pudo recibir la foto.' });
   }
-  next();
+  if (err.type === 'entity.too.large') return res.status(413).json({ error: 'El texto es demasiado largo para guardarlo de una vez.' });
+  if (err.status === 400) return res.status(400).json({ error: 'El pedido llegó incompleto.' });
+  console.error('[error]', err.message);
+  res.status(500).json({ error: 'No se pudo guardar. Tu texto sigue en pantalla: probá de nuevo en un momento.' });
 });
 
 // Iniciar servidor local o exportar para serverless (Vercel)
@@ -481,7 +369,9 @@ if (require.main === module) {
     console.log(`==============================================`);
     console.log(` Grupo Scout #572 'Nuestra Señora de Luján'`);
     console.log(` Servidor activo en http://localhost:${PORT}`);
-    console.log(` Panel Administrador: http://localhost:${PORT}/admin`);
+    console.log(` Panel de dirigentes: http://localhost:${PORT}/admin`);
+    if (CLAVE_DE_PRUEBA) console.log(' Acceso de prueba: admin / admin (se cambia en el archivo .env)');
+    console.log(` Los cambios se guardan en: ${almacen.modo === 'github' ? 'GitHub (sitio publicado)' : 'esta computadora'}`);
     console.log(`==============================================`);
   });
 }
