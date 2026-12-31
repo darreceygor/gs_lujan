@@ -112,8 +112,6 @@ body {
 .amanecer-titulo { position: absolute; top: clamp(150px, 21vh, 230px); left: max(24px, calc(50vw - 410px)); will-change: transform; }
 .amanecer-titulo h1 { font-size: clamp(3.3rem, 7.2vw, 6rem); line-height: 1.06; margin: 26px 0 28px; text-shadow: 0 2px 30px #0b1d2659; }
 .bajar { position: absolute; z-index: 2; top: calc(100svh - 96px); left: max(24px, calc(50vw - 410px)); display: inline-flex; align-items: center; gap: 14px; font-size: 1.12rem; font-weight: 700; padding: 6px 0; } .bajar svg { transition: transform .5s var(--salida); } .bajar:hover svg { transform: translateY(6px); }
-.seguinos { position: absolute; z-index: 2; left: clamp(24px, 5.5vw, 80px); top: 30vh; display: grid; justify-items: center; gap: 22px; font-weight: 700; }
-.seguinos span { writing-mode: vertical-rl; } .seguinos a:hover { color: var(--oro); }
 
 /* Índice lateral con las fechas */
 .indice { position: fixed; z-index: 8; right: clamp(24px, 5.5vw, 80px); top: 50%; transform: translateY(-50%); display: grid; grid-auto-rows: 52px; padding-right: 26px; font-weight: 700; text-align: right; }
@@ -244,7 +242,6 @@ details[open] .abrir, details:not([open]) .cerrar { display: none; }
   }
 }
 @media (max-width: 1420px) { .indice { display: none; } }
-@media (max-width: 1240px) { .seguinos { display: none; } }
 @media (max-width: 860px) {
   .cabecera { grid-template-columns: 1fr auto; gap: 14px 20px; padding: 18px 24px; } .marca { font-size: 1.22rem; } .marca img { width: 38px; height: 38px; }
   .cabecera nav { grid-column: 1 / -1; grid-row: 2; gap: 28px; } .acceso span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .acceso { padding: 8px; }
